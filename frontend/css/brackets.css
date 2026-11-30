@@ -1,0 +1,177 @@
+@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap');
+
+:root {
+    --rojo: #ff0000;
+    --rojo-neon: #ff4655;
+    --fondo: #0b0c10;
+    --borde: #262a33;
+    --texto-suave: #a0a5a8;
+}
+
+* {
+    font-family: 'Rajdhani', sans-serif;
+}
+
+body {
+    background-color: var(--fondo);
+    background-image: radial-gradient(circle at center, #410222 0%, var(--fondo) 100%);
+    background-attachment: fixed;
+    color: #e8e8e8;
+    min-height: 100vh;
+}
+
+.logo-img {
+    height: 40px;
+    object-fit: contain;
+}
+
+.letter-spacing-1 {
+    letter-spacing: 1px;
+}
+
+.letter-spacing-2 {
+    letter-spacing: 2px;
+}
+
+/* --- ENCABEZADO --- */
+.bracket-header h1 {
+    font-size: 2.4rem;
+    text-transform: uppercase;
+    letter-spacing: 3px;
+    color: #fff;
+    text-shadow: 0 0 18px rgba(255, 70, 85, 0.35);
+}
+
+.bracket-header .subtitulo {
+    color: var(--rojo-neon);
+    font-size: 1.15rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}
+
+/* --- CONTENEDOR DEL BRACKET --- */
+.bracket-scroll {
+    display: flex;
+    align-items: stretch;
+    gap: 1.5rem;
+    overflow-x: auto;
+    padding: 0.5rem 0.25rem 1.5rem;
+}
+
+.bracket-round {
+    flex: 0 0 230px;
+    display: flex;
+    flex-direction: column;
+}
+
+.bracket-round-title {
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--rojo-neon);
+    text-align: center;
+    border-bottom: 1px solid var(--borde);
+    padding-bottom: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.bracket-matches {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    gap: 1rem;
+}
+
+/* --- PARTIDOS --- */
+.bracket-match {
+    background: rgba(18, 21, 27, 0.95);
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.bracket-match:hover {
+    border-color: var(--rojo-neon);
+    box-shadow: 0 0 18px rgba(255, 70, 85, 0.25);
+}
+
+.bracket-match-label {
+    display: block;
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--texto-suave);
+    background: rgba(255, 70, 85, 0.08);
+    padding: 0.25rem 0.65rem;
+    border-bottom: 1px solid var(--borde);
+}
+
+.bracket-slot {
+    padding: 0.55rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.bracket-slot + .bracket-slot {
+    border-top: 1px solid var(--borde);
+}
+
+.bracket-name {
+    font-weight: 700;
+    font-size: 1rem;
+    color: #fff;
+    line-height: 1.15;
+    word-break: break-word;
+}
+
+.bracket-detail {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--texto-suave);
+}
+
+.bracket-slot.vacio .bracket-name {
+    color: #6c757d;
+    font-style: italic;
+    font-weight: 600;
+}
+
+.bracket-slot.vacio .bracket-detail {
+    color: #4f555d;
+}
+
+/* --- CAMPEÓN --- */
+.bracket-champion {
+    justify-content: center;
+}
+
+.champion-card {
+    border: 1px dashed var(--rojo-neon);
+    border-radius: 12px;
+    padding: 1.5rem 1rem;
+    text-align: center;
+    background: rgba(255, 70, 85, 0.05);
+    box-shadow: inset 0 0 18px rgba(255, 70, 85, 0.08);
+}
+
+.champion-card .icono {
+    font-size: 2rem;
+    line-height: 1;
+    margin-bottom: 0.5rem;
+}
+
+@media (max-width: 576px) {
+    .bracket-header h1 {
+        font-size: 1.8rem;
+    }
+
+    .bracket-round {
+        flex-basis: 200px;
+    }
+}
