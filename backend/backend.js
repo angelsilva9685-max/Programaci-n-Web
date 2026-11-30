@@ -119,7 +119,7 @@ app.get('/torneos.html', (req, res) => {
         return;
     }
 
-    fs.readFile(path.join(__dirname, '..', 'frontend', 'torneos.html'), 'utf8', (err, html) => {
+    fs.readFile(path.join(__dirname, 'pages', 'torneos.html'), 'utf8', (err, html) => {
         if (err) {
             res.status(500).send('No se pudo cargar la página');
             return;
@@ -127,14 +127,27 @@ app.get('/torneos.html', (req, res) => {
         html = html.split('__NOMBRE__').join(escapeHTML(req.session.usuario));
         // Los enlaces a otras páginas viven en el frontend (puerto 8080)
         html = html.split('href="index.html"').join(`href="${FRONTEND}/index.html"`);
-        html = html.split('href="./inscripcion-juegos.html"').join(`href="${FRONTEND}/inscripcion-juegos.html"`);
+        html = html.split('href="./inscripcion-juegos.html"').join(`href="http://localhost:${port}/inscripcion-juegos.html"`);
         res.send(html);
     });
+});
+
+// Inscripción de juegos: también exige sesión y se sirve desde el backend
+app.get('/inscripcion-juegos.html', (req, res) => {
+    if (!req.session.usuario) {
+        res.redirect(FRONTEND + '/login.html');
+        return;
+    }
+    res.sendFile(path.join(__dirname, 'pages', 'inscripcion-juegos.html'));
 });
 
 // Recursos que usa torneos.html (el resto lo sirve el frontend)
 app.get('/css/torneos.css', (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'frontend', 'css', 'torneos.css'));
+});
+
+app.get('/css/inscripcion-juegos.css', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'frontend', 'css', 'inscripcion-juegos.css'));
 });
 
 app.get('/imagenes/:nombre', (req, res) => {
