@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bracket del torneo · VSGAME</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <link rel="stylesheet" href="css/brackets.css">
+</head>
+<body>
+
+    <nav class="navbar navbar-dark bg-black border-bottom border-secondary">
+        <div class="container-fluid px-3 px-md-4">
+            <a class="navbar-brand" href="http://localhost:8080/index.html">
+                <img src="imagenes/Banner gaming VSGAME en rojo y negro.png" alt="VSGAME" class="logo-img">
+            </a>
+            <a href="http://localhost:3000/torneos.html" class="btn btn-outline-danger btn-sm text-uppercase fw-bold px-3">Volver a torneos</a>
+        </div>
+    </nav>
+
+    <main class="container py-4 py-md-5">
+        <header class="bracket-header mb-4">
+            <span class="badge text-bg-danger text-uppercase letter-spacing-2">Bracket oficial</span>
+            <h1 class="mt-3 mb-2">Bracket del torneo</h1>
+            <p class="subtitulo mb-1" id="subtitulo">Cargando...</p>
+            <p class="text-secondary mb-0" id="resumen"></p>
+        </header>
+
+        <div id="selector-modalidades" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <small class="text-secondary text-uppercase letter-spacing-1">Orden generado al azar</small>
+            <button id="btn-sortear" type="button" class="btn btn-outline-danger btn-sm text-uppercase fw-bold">Volver a sortear</button>
+        </div>
+
+        <div id="alerta"></div>
+        <div id="cargando" class="text-secondary py-3">Cargando bracket...</div>
+        <div id="bracket" class="bracket-scroll"></div>
+
+        <p class="text-secondary small mt-3 mb-0">
+            El bracket se arma con las inscripciones guardadas en MySQL. Necesita un mínimo de 8
+            participantes y admite un máximo de 16. Si hay menos de 8, los espacios restantes
+            aparecen como “Por definir”.
+        </p>
+    </main>
+
+    <script>
+        const API = 'http://localhost:3000/api/bracket';
+        const parametros = new URLSearchParams(window.location.search);
+        const juegoClave = parametros.get('juego') || 'fortnite';
+        let modalidadClave = parametros.get('modalidad') || '';
+        let datosActuales = null;
+
+        const porId = (id) => document.getElementById(id);
+
+        function crearSlot(participante) {
+            const vacio = !participante || participante.vacio;
+            const slot = document.createElement('div');
+            slot.className = 'bracket-slot' + (vacio ? ' vacio' : '');
+
+            const nombre = document.createElement('span');
+            nombre.className = 'bracket-name';
+            nombre.textContent = (!vacio && participante.nombre) ? participante.nombre : 'Por definir';
+
+            const detalle = document.createElement('span');
+            detalle.className = 'bracket-detail';
+            detalle.textContent = (!vacio && participante.detalle) ? participante.detalle : 'Ganador pendiente';
+
+            slot.append(nombre, detalle);
+            return slot;
+        }
+
+        function renderSelector(datos) {
+            const contenedor = porId('selector-modalidades');
+            contenedor.innerHTML = '';
+
+            if (datos.modalidades.length <= 1) {
+                const etiqueta = document.createElement('span');
+                etiqueta.className = 'badge text-bg-danger text-uppercase letter-spacing-1';
+                etiqueta.textContent = datos.modalidad;
+                contenedor.appendChild(etiqueta);
+                return;
+            }
+
+            datos.modalidades.forEach((modalidad) => {
+                const boton = document.createElement('button');
+                boton.type = 'button';
+                boton.className = 'btn btn-sm text-uppercase fw-bold ' +
+                    (modalidad.clave === datos.modalidadClave ? 'btn-danger' : 'btn-outline-danger');
+                boton.textContent = modalidad.nombre;
+                boton.addEventListener('click', () => cargar(modalidad.clave));
+                contenedor.appendChild(boton);
+            });
+        }
+
+        function renderAlerta(datos) {
+            const contenedor = porId('alerta');
+            contenedor.innerHTML = '';
+
+            let clase = 'alert-secondary';
+            let mensaje = '';
+
+            if (datos.registrados === 0) {
+                clase = 'alert-warning';
+                mensaje = 'Todavía no hay equipos inscritos en esta modalidad. El bracket muestra 8 espacios y se llenará automáticamente cuando se inscriban.';
+            } else if (datos.excedidos > 0) {
+                clase = 'alert-warning';
+                mensaje = 'Hay ' + datos.reales + ' inscripciones reales, pero el bracket admite un máximo de ' +
+                    datos.limite + '. Se muestran ' + datos.limite + ' participantes.';
+            } else if (datos.registrados < datos.tamano) {
+                mensaje = 'Hay ' + datos.registrados + ' de ' + datos.tamano +
+                    ' espacios ocupados. Los cupos faltantes se muestran como “Por definir”.';
+            } else {
+                clase = 'alert-success';
+                mensaje = 'Bracket completo con ' + datos.registrados + ' participantes (máximo ' +
+                    datos.limite + ').';
+            }
+
+            const alerta = document.createElement('div');
+            alerta.className = 'alert ' + clase + ' py-2';
+            alerta.setAttribute('role', 'alert');
+            alerta.textContent = mensaje;
+            contenedor.appendChild(alerta);
+        }
+
+        function renderBracket(datos) {
+            const contenedor = porId('bracket');
+            contenedor.innerHTML = '';
+
+            datos.rondas.forEach((ronda) => {
+                const columna = document.createElement('div');
+                columna.className = 'bracket-round';
+
+                const titulo = document.createElement('h3');
+                titulo.className = 'bracket-round-title';
+                titulo.textContent = ronda.titulo;
+                columna.appendChild(titulo);
+
+                const partidos = document.createElement('div');
+                partidos.className = 'bracket-matches';
+
+                ronda.partidos.forEach((partido, indice) => {
+                    const tarjeta = document.createElement('div');
+                    tarjeta.className = 'bracket-match';
+
+                    const etiqueta = document.createElement('span');
+                    etiqueta.className = 'bracket-match-label';
+                    etiqueta.textContent = 'Partido ' + (indice + 1);
+                    tarjeta.appendChild(etiqueta);
+                    tarjeta.appendChild(crearSlot(partido.a));
+                    tarjeta.appendChild(crearSlot(partido.b));
+
+                    partidos.appendChild(tarjeta);
+                });
+
+                columna.appendChild(partidos);
+                contenedor.appendChild(columna);
+            });
+
+            const campeon = document.createElement('div');
+            campeon.className = 'bracket-round bracket-champion';
+
+            const tituloCampeon = document.createElement('h3');
+            tituloCampeon.className = 'bracket-round-title';
+            tituloCampeon.textContent = 'Campeón';
+
+            const tarjetaCampeon = document.createElement('div');
+            tarjetaCampeon.className = 'champion-card';
+            tarjetaCampeon.innerHTML = '<div class="icono" aria-hidden="true">🏆</div>' +
+                '<div class="bracket-name">Por definir</div>' +
+                '<div class="bracket-detail">Se define en la final</div>';
+
+            campeon.append(tituloCampeon, tarjetaCampeon);
+            contenedor.appendChild(campeon);
+        }
+
+        async function cargar(modalidadElegida) {
+            modalidadClave = modalidadElegida || modalidadClave;
+
+            const url = new URL(API);
+            url.searchParams.set('juego', juegoClave);
+            if (modalidadClave) {
+                url.searchParams.set('modalidad', modalidadClave);
+            }
+            url.searchParams.set('t', Date.now());
+
+            porId('cargando').classList.remove('d-none');
+            porId('btn-sortear').disabled = true;
+
+            try {
+                const respuesta = await fetch(url.toString(), { cache: 'no-store' });
+                const datos = await respuesta.json();
+
+                if (!respuesta.ok || !datos.ok) {
+                    throw new Error(datos.mensaje || 'No se pudo cargar el bracket');
+                }
+
+                datosActuales = datos;
+                modalidadClave = datos.modalidadClave;
+
+                const nuevaUrl = new URL(window.location.href);
+                nuevaUrl.searchParams.set('juego', datos.juegoClave);
+                nuevaUrl.searchParams.set('modalidad', datos.modalidadClave);
+                history.replaceState(null, '', nuevaUrl);
+
+                porId('subtitulo').textContent = datos.juego + ' · ' + datos.modalidad;
+                const formato = datos.cuposPorEquipo === 1
+                    ? '1 jugador por equipo'
+                    : datos.cuposPorEquipo + ' jugadores por equipo';
+                porId('resumen').textContent = datos.registrados + ' inscrito(s) · bracket de ' +
+                    datos.tamano + ' · ' + formato;
+
+                renderSelector(datos);
+                renderAlerta(datos);
+                renderBracket(datos);
+            } catch (error) {
+                porId('bracket').innerHTML = '';
+                porId('alerta').innerHTML = '';
+                const alerta = document.createElement('div');
+                alerta.className = 'alert alert-danger';
+                alerta.setAttribute('role', 'alert');
+                alerta.textContent = error.message || 'No se pudo cargar el bracket.';
+                porId('alerta').appendChild(alerta);
+                porId('subtitulo').textContent = 'Error al cargar';
+            } finally {
+                porId('cargando').classList.add('d-none');
+                porId('btn-sortear').disabled = false;
+            }
+        }
+
+        porId('btn-sortear').addEventListener('click', () => {
+            cargar(datosActuales ? datosActuales.modalidadClave : modalidadClave);
+        });
+
+        cargar(modalidadClave);
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+</body>
+</html>

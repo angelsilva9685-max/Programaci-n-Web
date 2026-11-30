@@ -13,6 +13,8 @@
     <main class="container py-4 py-md-5">
         <div class="panel mx-auto">
 
+            <a href="http://localhost:3000/torneos.html" class="btn btn-outline-secondary btn-sm mb-3">← Volver a torneos</a>
+
             <header class="text-center mb-4">
                 <h1 class="titulo">Inscripción de Juegos</h1>
                 <p class="text-uppercase text-body-secondary mb-0 subtitulo">Torneos · Una inscripción por equipo</p>
@@ -23,8 +25,10 @@
                 <div>Solo se acepta <strong>1 inscripción por equipo</strong>. El capitán registra al equipo completo con sus cupos.</div>
             </div>
 
-            <!-- Formulario independiente: no enlazado al programa principal -->
-            <form action="#" method="post" class="form-inscripcion">
+            <div id="mensaje-servidor"></div>
+
+            <!-- El formulario envía los datos al backend (puerto 3000) -->
+            <form action="http://localhost:3000/inscripcion-juegos" method="post" class="form-inscripcion" id="form-inscripcion">
 
                 <!-- ===== Datos del capitán ===== -->
                 <section class="mb-4">
@@ -187,6 +191,43 @@
             </form>
         </div>
     </main>
+
+    <script>
+        // Mensajes que el backend devuelve como ?error=CODIGO
+        const ERRORES_INSCRIPCION = {
+            'datos': 'Faltan datos obligatorios. Completa todos los campos marcados con * e inténtalo de nuevo.',
+            'juego': 'El juego seleccionado no es válido.',
+            'modalidad': 'La modalidad seleccionada no corresponde al juego elegido.',
+            'reglas': 'Debes confirmar que aceptas las reglas del torneo.',
+            'correo': 'El correo electrónico no tiene un formato válido.',
+            'equipo': 'El nombre del equipo debe tener entre 3 y 100 caracteres.',
+            'integrantes': 'Debes registrar todos los cupos del equipo, sin dejar campos vacíos ni repetir jugadores.',
+            'duplicado-equipo': 'Ya existe una inscripción para ese equipo en ese juego. Solo se permite una por equipo.',
+            'duplicado-usuario': 'Ya estás inscrito en ese juego con otro equipo. Solo se permite una inscripción por jugador y juego.',
+            'lleno': 'El bracket de esta modalidad ya está lleno: se alcanzó el límite de 16 participantes.',
+            'bd': 'No se pudo guardar la inscripción. Inténtalo de nuevo en unos minutos.'
+        };
+
+        const codigoError = new URLSearchParams(window.location.search).get('error');
+        if (codigoError && ERRORES_INSCRIPCION[codigoError]) {
+            const contenedor = document.getElementById('mensaje-servidor');
+            const alerta = document.createElement('div');
+            alerta.className = 'alert alert-danger';
+            alerta.setAttribute('role', 'alert');
+            alerta.textContent = ERRORES_INSCRIPCION[codigoError];
+            contenedor.appendChild(alerta);
+        }
+
+        // La página es estática (puerto 8080): se consulta la sesión al backend.
+        fetch('http://localhost:3000/api/session', { credentials: 'include' })
+            .then((respuesta) => respuesta.json())
+            .then((datos) => {
+                if (!datos.usuario) {
+                    window.location.href = 'login.html';
+                }
+            })
+            .catch(() => {});
+    </script>
 
 </body>
 </html>

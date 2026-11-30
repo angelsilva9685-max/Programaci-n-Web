@@ -107,6 +107,29 @@ body {
   letter-spacing: 1px;
 }
 
+.torneo-bracket {
+  display: block;
+  text-align: center;
+  padding: 8px 0;
+  border: 1px solid var(--rojo-neon);
+  border-radius: 6px;
+  color: #fff;
+  background: rgba(255, 70, 85, 0.08);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  text-decoration: none;
+  transition: background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.torneo-bracket:hover,
+.torneo-bracket:focus-visible {
+  background: var(--rojo-neon);
+  color: #0b0c10;
+  box-shadow: 0 0 15px rgba(255, 70, 85, 0.4);
+}
+
 /* --- CÓMO PARTICIPAR --- */
 .paso-numero {
   width: 44px;
