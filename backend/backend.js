@@ -25,7 +25,7 @@ const db = mysql.createConnection({
     user: 'root',
     // Contraseña local de MySQL. Para publicar, usa la variable DB_PASSWORD
     // o el valor que tenga configurado el equipo.
-    password: process.env.DB_PASSWORD || '1234567890',
+    password: process.env.DB_PASSWORD || '123456789',
     database: 'login'
 });
 
@@ -36,6 +36,9 @@ db.connect((err) => {
     }
     console.log('Backend conectado a la base de datos');
 });
+
+// Acceso prometificado para las consultas del bracket
+const dbp = db.promise();
 
 // El navegador carga las páginas desde el puerto 8080 y llama a este backend
 app.use((req, res, next) => {
@@ -119,96 +122,264 @@ function nombreRonda(cantidad) {
     return nombres[cantidad] || ('Ronda de ' + cantidad);
 }
 
-// Devuelve la sesión activa (por si otra vista la necesita)
-app.get('/api/session', (req, res) => {
-    res.json({ usuario: req.session.usuario || null });
-});
+// El administrador se reconoce por la cuenta "admin" de la sesión.
+function esAdmin(req) {
+    return Boolean(req.session && req.session.usuario === 'admin');
+}
 
-// Bracket de un torneo: junta las inscripciones, las ordena al azar
-// y completa hasta un mínimo de 8 participantes (máximo 16).
-app.get('/api/bracket', (req, res) => {
-    const juegoClave = typeof req.query.juego === 'string' ? req.query.juego : '';
+function soloAdmin(req, res) {
+    if (esAdmin(req)) return true;
+    res.status(403).json({ ok: false, mensaje: 'Solo el administrador puede hacer esto' });
+    return false;
+}
+
+// Traduce los parámetros de juego/modalidad a las claves del catálogo.
+function leerTorneo(datos) {
+    const juegoClave = typeof datos.juego === 'string' ? datos.juego.trim() : '';
     const juego = JUEGOS[juegoClave];
-    if (!juego) {
-        res.status(400).json({ ok: false, mensaje: 'Juego no válido' });
-        return;
-    }
-
-    const clavesModalidad = Object.keys(juego.modalidades);
-    const modalidadClave = (typeof req.query.modalidad === 'string' && req.query.modalidad)
-        ? req.query.modalidad
-        : clavesModalidad[0];
+    if (!juego) return null;
+    const claves = Object.keys(juego.modalidades);
+    const modalidadClave = (typeof datos.modalidad === 'string' && datos.modalidad.trim())
+        ? datos.modalidad.trim()
+        : claves[0];
     const modalidad = juego.modalidades[modalidadClave];
-    if (!modalidad) {
-        res.status(400).json({ ok: false, mensaje: 'Modalidad no válida para este juego' });
-        return;
-    }
+    if (!modalidad) return null;
+    return { juegoClave, juego, modalidadClave, modalidad, claves };
+}
 
-    const sql = 'SELECT usuario, equipo, nickname_capitan FROM inscripciones WHERE juego = ? AND modalidad = ?';
-    db.query(sql, [juegoClave, modalidadClave], (err, filas) => {
-        if (err) {
-            console.error('Error al consultar inscripciones para el bracket:', err);
-            res.status(500).json({ ok: false, mensaje: 'No se pudo cargar el bracket' });
-            return;
-        }
-
-        // Las inscripciones reales tienen prioridad. Los datos de demostración
-        // (usuario que empieza con demo_bracket_) solo ocupan los cupos que
-        // faltan para llegar a 8, así una inscripción nueva no agranda el
-        // bracket mientras haya espacios demo que retirar. El bracket nunca
-        // supera los 16 participantes.
-        const reales = filas.filter((fila) => !String(fila.usuario).startsWith('demo_bracket_'));
-        const demo = filas.filter((fila) => String(fila.usuario).startsWith('demo_bracket_'));
-        const realesSeleccionados = reales.slice(0, MAX_PARTICIPANTES);
-        const excedidos = Math.max(0, reales.length - MAX_PARTICIPANTES);
-        const seleccion = realesSeleccionados.length >= MIN_PARTICIPANTES
-            ? realesSeleccionados
-            : realesSeleccionados.concat(demo.slice(0, MIN_PARTICIPANTES - realesSeleccionados.length));
-
-        const participantes = mezclar(seleccion.map((fila) => ({
+// Participantes reales (demo solo para llenar hasta 8).
+function participantesDe(filas, modalidad) {
+    const reales = filas.filter((f) => !String(f.usuario).startsWith('demo_bracket_'));
+    const demo = filas.filter((f) => String(f.usuario).startsWith('demo_bracket_'));
+    const elegidos = reales.slice(0, MAX_PARTICIPANTES);
+    const excedidos = Math.max(0, reales.length - MAX_PARTICIPANTES);
+    const seleccion = elegidos.length >= MIN_PARTICIPANTES
+        ? elegidos
+        : elegidos.concat(demo.slice(0, MIN_PARTICIPANTES - elegidos.length));
+    return {
+        participantes: seleccion.map((fila) => ({
             nombre: modalidad.cupos === 1 ? fila.nickname_capitan : fila.equipo,
             detalle: modalidad.cupos === 1
                 ? (fila.equipo && fila.equipo !== fila.nickname_capitan ? 'Equipo: ' + fila.equipo : 'Jugador individual')
                 : ('Capitán: ' + fila.nickname_capitan),
             vacio: false
-        })));
+        })),
+        reales: elegidos.length,
+        registrados: seleccion.length,
+        excedidos
+    };
+}
 
-        const tamano = Math.max(MIN_PARTICIPANTES, potenciaDeDos(Math.max(participantes.length, 2)));
-        while (participantes.length < tamano) {
-            participantes.push({ nombre: 'Por definir', detalle: 'Espacio libre', vacio: true });
+// Consulta el estado completo del bracket (inscripciones + sorteo + resultados).
+async function estadoBracket(torneo) {
+    const [filas] = await dbp.query(
+        'SELECT usuario, equipo, nickname_capitan FROM inscripciones WHERE juego = ? AND modalidad = ?',
+        [torneo.juegoClave, torneo.modalidadClave]
+    );
+    const base = participantesDe(filas, torneo.modalidad);
+    const [sorteos] = await dbp.query(
+        'SELECT orden FROM bracket_sorteos WHERE juego = ? AND modalidad = ?',
+        [torneo.juegoClave, torneo.modalidadClave]
+    );
+    const [resultados] = await dbp.query(
+        'SELECT ronda, partido, ganador FROM bracket_resultados WHERE juego = ? AND modalidad = ? ORDER BY ronda, partido',
+        [torneo.juegoClave, torneo.modalidadClave]
+    );
+
+    const guardado = sorteos.length ? sorteos[0].orden : null;
+    const orden = typeof guardado === 'string' ? JSON.parse(guardado) : guardado;
+    const tamano = Math.max(MIN_PARTICIPANTES, potenciaDeDos(Math.max(base.participantes.length, 2)));
+
+    let participantes;
+    if (Array.isArray(orden) && orden.length) {
+        const porNombre = new Map(base.participantes.map((p) => [p.nombre, p]));
+        participantes = orden.map((slot) => porNombre.get(slot.nombre) || {
+            nombre: slot.nombre || 'Por definir', detalle: slot.detalle || 'Espacio libre', vacio: true
+        });
+    } else {
+        participantes = mezclar(base.participantes.slice());
+    }
+    while (participantes.length < tamano) {
+        participantes.push({ nombre: 'Por definir', detalle: 'Espacio libre', vacio: true });
+    }
+
+    const rondas = [];
+    let actuales = participantes.slice(0, tamano);
+    let indiceRonda = 0;
+    while (actuales.length >= 2) {
+        const partidos = [];
+        for (let i = 0; i < actuales.length; i += 2) {
+            const a = actuales[i];
+            const b = actuales[i + 1];
+            const idx = i / 2;
+            const guardado = resultados.find((r) =>
+                Number(r.ronda) === indiceRonda && Number(r.partido) === idx &&
+                !a.vacio && !b.vacio && (r.ganador === a.nombre || r.ganador === b.nombre)
+            );
+            partidos.push({
+                ronda: indiceRonda,
+                partido: idx,
+                a,
+                b,
+                ganador: guardado ? guardado.ganador : null
+            });
         }
+        rondas.push({ titulo: nombreRonda(actuales.length), partidos });
+        actuales = partidos.map((p) => p.ganador
+            ? { nombre: p.ganador, detalle: 'Clasificado de ' + p.a.nombre + ' vs ' + p.b.nombre, vacio: false }
+            : { nombre: 'Por definir', detalle: 'Ganador pendiente', vacio: true });
+        indiceRonda++;
+    }
 
-        const rondas = [];
-        let actuales = participantes.slice(0, tamano);
-        while (actuales.length >= 2) {
-            const partidos = [];
-            for (let i = 0; i < actuales.length; i += 2) {
-                partidos.push({ a: actuales[i], b: actuales[i + 1] });
-            }
-            rondas.push({ titulo: nombreRonda(actuales.length), partidos });
-            actuales = new Array(actuales.length / 2).fill(null);
-        }
+    const ultima = rondas[rondas.length - 1];
+    return {
+        ...base,
+        tamano,
+        rondas,
+        campeon: ultima && ultima.partidos[0] && ultima.partidos[0].ganador
+            ? ultima.partidos[0].ganador
+            : null,
+        sorteoGuardado: Array.isArray(orden) && orden.length > 0
+    };
+}
 
+// Devuelve la sesión activa (por si otra vista la necesita)
+app.get('/api/session', (req, res) => {
+    res.json({ usuario: req.session.usuario || null, esAdmin: esAdmin(req) });
+});
+
+// Bracket de un torneo: usa el orden sorteado y los ganadores guardados.
+app.get('/api/bracket', async (req, res) => {
+    const torneo = leerTorneo(req.query);
+    if (!torneo) {
+        res.status(400).json({ ok: false, mensaje: 'Juego o modalidad no válidos' });
+        return;
+    }
+    try {
+        const estado = await estadoBracket(torneo);
         res.json({
             ok: true,
-            juego: juego.nombre,
-            juegoClave: juegoClave,
-            modalidad: modalidad.nombre,
-            modalidadClave: modalidadClave,
-            modalidades: clavesModalidad.map((clave) => ({
-                clave: clave,
-                nombre: juego.modalidades[clave].nombre
+            juego: torneo.juego.nombre,
+            juegoClave: torneo.juegoClave,
+            modalidad: torneo.modalidad.nombre,
+            modalidadClave: torneo.modalidadClave,
+            modalidades: torneo.claves.map((clave) => ({
+                clave, nombre: torneo.juego.modalidades[clave].nombre
             })),
-            cuposPorEquipo: modalidad.cupos,
-            registrados: seleccion.length,
-            reales: reales.length,
-            demo: seleccion.length - realesSeleccionados.length,
+            cuposPorEquipo: torneo.modalidad.cupos,
+            registrados: estado.registrados,
+            reales: estado.reales,
+            demo: estado.registrados - estado.reales,
             limite: MAX_PARTICIPANTES,
-            excedidos: excedidos,
-            tamano: tamano,
-            rondas: rondas
+            excedidos: estado.excedidos,
+            tamano: estado.tamano,
+            rondas: estado.rondas,
+            campeon: estado.campeon,
+            sorteoGuardado: estado.sorteoGuardado,
+            esAdmin: esAdmin(req)
         });
-    });
+    } catch (error) {
+        console.error('Error al cargar el bracket:', error);
+        res.status(500).json({ ok: false, mensaje: 'No se pudo cargar el bracket' });
+    }
+});
+
+// Sortear: solo admin. Guarda el orden y borra resultados anteriores.
+app.post('/api/bracket/sortear', async (req, res) => {
+    if (!soloAdmin(req, res)) return;
+    const torneo = leerTorneo(req.body);
+    if (!torneo) {
+        res.status(400).json({ ok: false, mensaje: 'Juego o modalidad no válidos' });
+        return;
+    }
+    try {
+        const [filas] = await dbp.query(
+            'SELECT usuario, equipo, nickname_capitan FROM inscripciones WHERE juego = ? AND modalidad = ?',
+            [torneo.juegoClave, torneo.modalidadClave]
+        );
+        const base = participantesDe(filas, torneo.modalidad);
+        const orden = mezclar(base.participantes.slice());
+        await dbp.query(
+            'INSERT INTO bracket_sorteos (juego, modalidad, orden) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE orden = VALUES(orden)',
+            [torneo.juegoClave, torneo.modalidadClave, JSON.stringify(orden)]
+        );
+        await dbp.query(
+            'DELETE FROM bracket_resultados WHERE juego = ? AND modalidad = ?',
+            [torneo.juegoClave, torneo.modalidadClave]
+        );
+        res.json({ ok: true, participantes: orden.length });
+    } catch (error) {
+        console.error('Error al sortear el bracket:', error);
+        res.status(500).json({ ok: false, mensaje: 'No se pudo sortear el bracket' });
+    }
+});
+
+// Elegir ganador: solo admin. Corrige resultados y limpia las rondas posteriores.
+app.post('/api/bracket/ganador', async (req, res) => {
+    if (!soloAdmin(req, res)) return;
+    const torneo = leerTorneo(req.body);
+    if (!torneo) {
+        res.status(400).json({ ok: false, mensaje: 'Juego o modalidad no válidos' });
+        return;
+    }
+    const ronda = Number(req.body.ronda);
+    const partido = Number(req.body.partido);
+    const ganador = typeof req.body.ganador === 'string' ? req.body.ganador.trim() : '';
+
+    if (!Number.isInteger(ronda) || ronda < 0 || !Number.isInteger(partido) || partido < 0 || !ganador) {
+        res.status(400).json({ ok: false, mensaje: 'Datos del partido no válidos' });
+        return;
+    }
+
+    try {
+        const estado = await estadoBracket(torneo);
+        if (!estado.sorteoGuardado) {
+            res.status(409).json({ ok: false, mensaje: 'Primero debes sortear el bracket' });
+            return;
+        }
+        const rondaObj = estado.rondas[ronda];
+        const partidoObj = rondaObj && rondaObj.partidos[partido];
+        if (!partidoObj || partidoObj.a.vacio || partidoObj.b.vacio ||
+            (ganador !== partidoObj.a.nombre && ganador !== partidoObj.b.nombre)) {
+            res.status(400).json({ ok: false, mensaje: 'El ganador debe ser uno de los dos participantes del partido' });
+            return;
+        }
+
+        await dbp.query(
+            `INSERT INTO bracket_resultados (juego, modalidad, ronda, partido, ganador)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE ganador = VALUES(ganador)`,
+            [torneo.juegoClave, torneo.modalidadClave, ronda, partido, ganador]
+        );
+        await dbp.query(
+            'DELETE FROM bracket_resultados WHERE juego = ? AND modalidad = ? AND ronda > ?',
+            [torneo.juegoClave, torneo.modalidadClave, ronda]
+        );
+        res.json({ ok: true, ganador });
+    } catch (error) {
+        console.error('Error al guardar el ganador:', error);
+        res.status(500).json({ ok: false, mensaje: 'No se pudo guardar el ganador' });
+    }
+});
+
+// Reiniciar resultados: solo admin (mantiene el orden sorteado).
+app.post('/api/bracket/reiniciar', async (req, res) => {
+    if (!soloAdmin(req, res)) return;
+    const torneo = leerTorneo(req.body);
+    if (!torneo) {
+        res.status(400).json({ ok: false, mensaje: 'Juego o modalidad no válidos' });
+        return;
+    }
+    try {
+        await dbp.query(
+            'DELETE FROM bracket_resultados WHERE juego = ? AND modalidad = ?',
+            [torneo.juegoClave, torneo.modalidadClave]
+        );
+        res.json({ ok: true });
+    } catch (error) {
+        console.error('Error al reiniciar el bracket:', error);
+        res.status(500).json({ ok: false, mensaje: 'No se pudo reiniciar el bracket' });
+    }
 });
 
 // Iniciar sesión: verifica credenciales en MySQL y crea la sesión
@@ -294,6 +465,10 @@ app.get('/css/torneos.css', (req, res) => {
 
 app.get('/css/inscripcion-juegos.css', (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'frontend', 'css', 'inscripcion-juegos.css'));
+});
+
+app.get('/js/inscripcion-juegos.js', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'frontend', 'js', 'inscripcion-juegos.js'));
 });
 
 app.get('/imagenes/:nombre', (req, res) => {
