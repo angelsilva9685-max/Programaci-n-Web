@@ -615,7 +615,7 @@ app.get('/inscripcion-exitosa.html', (req, res) => {
                    .split('__MODALIDAD__').join(escapeHTML(inscripcion.modalidad))
                    .split('__CUPOS__').join(escapeHTML(inscripcion.cupos));
         res.send(html);
-    });
+    }); 
 });
 
 app.listen(port, 'localhost', () => {
