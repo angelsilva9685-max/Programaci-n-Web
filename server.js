@@ -1,8 +1,3 @@
-// ============================================================
-// FRONTEND · solo archivos estáticos (HTML, CSS, imágenes)
-// Puerto 8080. Aquí NO hay lógica, ni base de datos, ni sesiones,
-// ni peticiones al backend: todo eso vive en backend.js.
-// ============================================================
 const express = require('express');
 const path = require('path');
 const app = express();
